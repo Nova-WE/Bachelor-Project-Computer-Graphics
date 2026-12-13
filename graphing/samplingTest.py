@@ -72,8 +72,8 @@ def plot_hemisphere_samples(title, x, y, z):
 
 
 if __name__ == "__main__":
-    #plot_hemisphere_samples("Uniform Hemisphere Sampling", *uniform_hemisphere_sampling(2000))
-    #plot_hemisphere_samples("Cosine Hemisphere Sampling", *cosine_hemisphere_sampling(2000))
+    plot_hemisphere_samples("Uniform Hemisphere Sampling", *uniform_hemisphere_sampling(2000))
+    plot_hemisphere_samples("Cosine Hemisphere Sampling", *cosine_hemisphere_sampling(2000))
     #plot_hemisphere_samples("Uniform Triangle Sampling", *uniform_triangle_sampling(2000))
-    roughness = 0.1
+    roughness = 0.5
     plot_hemisphere_samples("Specular GTR Sampling", *specular_gtr(roughness ** 2, 2000))

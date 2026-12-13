@@ -1,7 +1,7 @@
 Timing Log of: ../models/CornellBoxSphere.obj
  
 SAH: Leaves=1565 Internals=1564 MaxDepth=14 LeafSizes=[2, 15]
-SAH build time: 107 ms
-SAH render time: 5516 ms
-Total time: 5623 ms
+SAH build time: 184 ms
+SAH render time: 202237 ms
+Total time: 202421 ms
 

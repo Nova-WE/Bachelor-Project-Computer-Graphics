@@ -12,11 +12,11 @@ class Sample {
 public:
     static glm::vec3 uniformHemisphere(const glm::vec3 &normal) {
         // generate 2 uniform random numbers in [0, 1)
-        const double eta_1 = randomDouble();
-        const double eta_2 = randomDouble();
+        const double xi_1 = randomDouble();
+        const double xi_2 = randomDouble();
 
-        const double theta = glm::acos(1 - eta_1);
-        const double phi = 2 * pi * eta_2;
+        const double theta = glm::acos(1 - xi_1);
+        const double phi = 2 * pi * xi_2;
 
         const double x = glm::sin(theta) * glm::cos(phi);
         const double y = glm::sin(theta) * glm::sin(phi);
@@ -26,14 +26,14 @@ public:
     }
 
     static glm::vec3 cosineWeightedHemisphere(const glm::vec3 &normal) {
-        const double eta_1 = randomDouble();
-        const double eta_2 = randomDouble();
+        const double xi_1 = randomDouble();
+        const double xi_2 = randomDouble();
 
-        const double phi = 2 * pi * eta_2;
+        const double phi = 2 * pi * xi_2;
 
-        const double x = cos(phi) * sqrt(eta_1);
-        const double y = sin(phi) * sqrt(eta_1);
-        const double z = sqrt(1 - eta_1);
+        const double x = cos(phi) * sqrt(xi_1);
+        const double y = sin(phi) * sqrt(xi_1);
+        const double z = sqrt(1 - xi_1);
 
         return transformToNormal({x, y, z}, normal);
     }
@@ -43,13 +43,13 @@ public:
             return normal;
         }
 
-        const double eta_1 = randomDouble();
-        const double eta_2 = randomDouble();
+        const double xi_1 = randomDouble();
+        const double xi_2 = randomDouble();
         const double alpha_sq = a * a;
 
-        const double phi = 2 * pi * eta_1;
+        const double phi = 2 * pi * xi_1;
 
-        const double cosTheta = sqrt((1 - eta_2) / (1 - eta_2 + eta_2 * alpha_sq));
+        const double cosTheta = sqrt((1 - xi_2) / (1 - xi_2 + xi_2 * alpha_sq));
         const double sinTheta = glm::sqrt(1 - cosTheta * cosTheta);
 
         const double x = sinTheta * glm::cos(phi);

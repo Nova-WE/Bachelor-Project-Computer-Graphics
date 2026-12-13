@@ -19,11 +19,14 @@ public:
     double aspectRatio = 16.0 / 9.0;
     int imageWidth = 100;
     int samplesPerPixel = 1;
-    int samplesPerBounce = 1;
+    int brdfSamples = 1;
+    int lightSamples = 1;
     int maxDepth = 20;
 
     bool nextEventEstimation = true;
     bool russianRoulette = true;
+    float powerHeuristic = 2.0f;
+    bool fixedProbability = false;
 
     double vFov = 23.0;
     glm::vec3 lookFrom = glm::vec3(0, 0, 0);
@@ -53,8 +56,7 @@ public:
                 color pixelColor(0, 0, 0, 1);
                 for (int s = 0; s < samplesPerPixel; s++) {
                     ray r = getRay(i, j);
-                    pixelColor += rayColorRecursive(r, maxDepth, world, lights, materials, samplesPerBounce,
-                                                    color(1.0f)).radiance;
+                    pixelColor += rayColorRecursive(r, maxDepth, world, lights, materials, color(1.0f)).radiance;
                 }
                 const int index = (j * imageWidth + i);
                 framebuffer.at(index) = pixelColor * pixelSampleScale;
@@ -123,7 +125,7 @@ public:
                 for (int sample = 0; sample < samplesPerPixel; sample++) {
                     reachedDepth = std::max(
                         reachedDepth,
-                        rayRecursionDepth(getRay(i, j), maxDepth, world, materials, samplesPerBounce));
+                        rayRecursionDepth(getRay(i, j), maxDepth, world, materials, brdfSamples));
                 }
 
                 const int index = (j * imageWidth + i) * 3;
@@ -273,20 +275,64 @@ private:
         return p_spec * pdf_s + (1 - p_spec) * pdf_d;
     }
 
-    static color directIllumination(const ray &r, const hitRecord &rec, const hittable &world,
-                                    const std::vector<triangle> &lights, const std::vector<Material> &materials,
-                                    const float p_spec) {
-        if (lights.empty()) return {0.0f, 0.0f, 0.0f, 1.0f};
+    [[nodiscard]] float power_heuristic(const float pdf_a, const float pdf_b) const {
+        const float denominator = glm::pow(pdf_a, powerHeuristic) + glm::pow(pdf_b, powerHeuristic);
+        return denominator >= 0.0f ? glm::pow(pdf_a, powerHeuristic) / denominator : 0.0f;
+    }
 
-        const triangle &light = lights[randomInt(0, static_cast<int>(lights.size()) - 1)];
+    [[nodiscard]] color directIllumination(const ray &r, const hitRecord &rec, const hittable &world,
+                                           const std::vector<triangle> &lights, const std::vector<Material> &materials,
+                                           const float p_spec) const {
+        const int lightIndex = randomInt(0, static_cast<int>(lights.size()) - 1);
 
+        /*
+        if (lightIndex >= lights.size()) {
+            // Sample the Sky as a light source
+            const glm::vec3 toLightNormalized = Sample::cosineWeightedHemisphere(vUp);
+            const ray shadowRay{rec.p, toLightNormalized};
 
+            const float surface_cosTheta = glm::dot(rec.normal, toLightNormalized);
+
+            if (surface_cosTheta <= 0.0f) {
+                //std::cout << "failed cos" << std::endl;
+                return {0.0f, 0.0f, 0.0, 1.0f}; // light is behind the surface
+            }
+
+            hitRecord shadowRec{};
+            if (world.hit(shadowRay, interval(0.001, infinity), shadowRec)) {
+                //std::cout << "failed hit" << std::endl;
+                return {0.0f, 0.0f, 0.0, 1.0f}; // point is in shadow
+            }
+
+            color brdf;
+            float D;
+            if (!BRDF_ds(materials[rec.matIndex], rec, brdf, r, shadowRay, D)) {
+                //std::cout << "failed brdf" << std::endl;
+                return {0.0f, 0.0f, 0.0f, 1.0f}; // skip if BRDF is zero
+            }
+
+            //std::cout << "passed" << std::endl;
+
+            const float selectionPDF = 1.0f / static_cast<float>(lights.size() + 1);
+            const float pdf = selectionPDF * glm::max(glm::dot(glm::normalize(vUp), toLightNormalized), 0.0f) / pi;
+            const glm::vec3 h = glm::normalize(toLightNormalized - r.direction());
+            const float NoH = glm::max(glm::dot(rec.normal, h), 0.0f);
+            const float VoH = glm::abs(glm::dot(-r.direction(), h));
+            const float brdfPDF = calculatePDF(surface_cosTheta, NoH, VoH, D, p_spec);
+            const float w_light = power_heuristic(pdf, brdfPDF);
+
+            return w_light * brdf * backgroundColor * surface_cosTheta / pdf;
+        }
+        */
+
+        // Sample a triangle light source
+        const triangle &light = lights[lightIndex];
         const glm::vec3 lightSample = light.uniformAreaSample();
         const glm::vec3 toLight = lightSample - rec.p;
         const float distanceToLight = glm::length(toLight);
 
         const glm::vec3 toLightNormalized = toLight / distanceToLight;
-        const ray shadowRay(rec.p + 1e-3f * rec.normal, toLightNormalized);
+        const ray shadowRay(rec.p, toLightNormalized);
 
         const float surface_cosTheta = glm::dot(rec.normal, toLightNormalized);
         const float light_cosTheta = glm::dot(light.normal, -toLightNormalized);
@@ -295,7 +341,7 @@ private:
         }
 
         hitRecord shadowHit{};
-        if (world.hit(shadowRay, interval(1e-3f, distanceToLight - 1e-3f), shadowHit)) {
+        if (world.hit(shadowRay, interval(0.001, distanceToLight - 1e-3f), shadowHit)) {
             return {0.0f, 0.0f, 0.0f, 1.0f}; // point is in shadow
         }
 
@@ -309,14 +355,14 @@ private:
         const float areaPDF = selectionPDF / light.area();
         const float G = glm::abs(light_cosTheta / (distanceToLight * distanceToLight));
 
-        // Calculate the MIS weight using the power heuristic
+        // Calculate the MIS weight using the balance heuristic
         const float lightPDF = areaPDF * distanceToLight * distanceToLight / light_cosTheta;
+
         const glm::vec3 h = glm::normalize(toLightNormalized - r.direction());
         const float NoH = glm::max(glm::dot(rec.normal, h), 0.0f);
         const float VoH = glm::abs(glm::dot(-r.direction(), h));
         const float brdfPDF = calculatePDF(surface_cosTheta, NoH, VoH, D, p_spec);
-        const float denominator = lightPDF * lightPDF + brdfPDF * brdfPDF;
-        const float w_light = denominator > 0.0f ? (lightPDF * lightPDF) / denominator : 0.0f;
+        const float w_light = power_heuristic(lightPDF, brdfPDF);
 
         return w_light * brdf * materials[light.matIndex].emission * surface_cosTheta * G / areaPDF;
     }
@@ -324,7 +370,7 @@ private:
     [[nodiscard]] color mirrorReflection(const ray &r, const hitRecord &rec, const hittable &world,
                                          const std::vector<triangle> &lights, const std::vector<Material> &materials,
                                          const int depth,
-                                         const float prob, const int recursiveSamples, color throughput) const {
+                                         const float prob, color throughput) const {
         // mirror reflection
         const auto scattered = ray(rec.p, glm::reflect(r.direction(), rec.normal));
 
@@ -343,7 +389,7 @@ private:
 
         const color F = F0 + (color(1.0f) - F0) * fresnel;
         const auto [radiance, hitLight, lightPDF] =
-                rayColorRecursive(scattered, depth - 1, world, lights, materials, recursiveSamples,
+                rayColorRecursive(scattered, depth - 1, world, lights, materials,
                                   throughput * F / prob);
 
         return F * radiance / prob;
@@ -356,7 +402,6 @@ private:
                                           const std::vector<Material> &materials,
                                           const int depth,
                                           const float prob,
-                                          const int recursiveSamples,
                                           const color throughput) const {
         const auto &mat = materials[rec.matIndex];
         const glm::vec3 unitDirection = glm::normalize(r.direction());
@@ -380,14 +425,14 @@ private:
         const ray refract(rec.p - 1e-3f * rec.normal, transmissionDirection);
 
         const auto [reflectRadiance, reflectHitLight, reflectLightPDF] =
-                rayColorRecursive(reflect, depth - 1, world, lights, materials, recursiveSamples,
+                rayColorRecursive(reflect, depth - 1, world, lights, materials,
                                   throughput * reflectionWeight / prob);
         if (totalInternalReflection) {
             return reflectRadiance / prob;
         }
 
         const auto [refractRadiance, refractHitLight, refractLightPDF] =
-                rayColorRecursive(refract, depth - 1, world, lights, materials, recursiveSamples,
+                rayColorRecursive(refract, depth - 1, world, lights, materials,
                                   throughput * transmissionWeight * mat.transmittance / prob);
 
         return (reflectionWeight * reflectRadiance + transmissionWeight * mat.transmittance * refractRadiance) /
@@ -428,8 +473,7 @@ private:
 
     [[nodiscard]] radianceRecord rayColorRecursive(const ray &r, const int depth, const hittable &world,
                                                    const std::vector<triangle> &lights,
-                                                   const std::vector<Material> &materials,
-                                                   const int recursiveSamples, color throughput) const {
+                                                   const std::vector<Material> &materials, color throughput) const {
         float survivalProbability = 1.0f;
         // start russian roulette
         if (russianRoulette) {
@@ -444,8 +488,6 @@ private:
                     .lightPDF = 0.0f
                 };
             }
-
-            throughput /= survivalProbability;
         } else {
             if (depth < 0) {
                 return {
@@ -461,7 +503,13 @@ private:
             const Material &mat = materials[rec.matIndex];
             const color emitted = mat.emission;
             const bool hitLight = glm::max(emitted.r, glm::max(emitted.g, emitted.b)) > 0.0f;
-            const float p_spec = specularProbability(mat, r, rec);
+
+            float p_spec;
+            if (fixedProbability) {
+                p_spec = 1.0f;
+            } else {
+                p_spec = specularProbability(mat, r, rec);
+            }
 
             float lightPDF = 0.0f;
             if (hitLight && !lights.empty()) {
@@ -475,27 +523,15 @@ private:
 
             color direct(0.0f);
             if (nextEventEstimation) {
-                direct = directIllumination(r, rec, world, lights, materials, p_spec);
+                for (int j = 0; j < lightSamples; j++) {
+                    direct += directIllumination(r, rec, world, lights, materials, p_spec);
+                }
             }
 
             color indirect(0.0f);
-            for (int i = 0; i < recursiveSamples; i++) {
+            for (int i = 0; i < brdfSamples; i++) {
                 ray scattered{};
                 if (randomDouble() < p_spec) {
-                    if (mat.roughness <= 1e-2f) {
-                        // Transparent Material
-                        if (mat.transmittance != color(0.0f, 0.0f, 0.0f, 1.0f) && mat.refraction > 1.0f) {
-                            indirect += reflectAndRefract(r, rec, world, lights, materials, depth, p_spec,
-                                                          recursiveSamples, throughput);
-                            continue;
-                        }
-
-                        // Perfect Mirror Reflection
-                        indirect += mirrorReflection(r, rec, world, lights, materials, depth, p_spec, recursiveSamples,
-                                                     throughput);
-                        continue;
-                    }
-
                     // Specular reflection
                     const glm::vec3 half_vec = Sample::specularGTR(rec.normal, mat.roughness * mat.roughness);
                     const glm::vec3 reflectedDir = glm::reflect(r.direction(), half_vec);
@@ -517,36 +553,35 @@ private:
                 const float NoH = glm::max(glm::dot(rec.normal, h), 0.0f);
                 const float VoH = glm::abs(glm::dot(-r.direction(), h));
 
-                float pdf = calculatePDF(NoL, NoH, VoH, D, p_spec);
+                float pdfBRDF = calculatePDF(NoL, NoH, VoH, D, p_spec);
 
-                if (pdf <= 0.0f) {
+                // skip invalid samples
+                if (pdfBRDF <= 0.0f) {
+                    //std::cout << "skipped sample due to zero PDF " << pdfBRDF << " " << glm::dot(rec.normal, scattered.direction()) << std::endl;
                     continue;
                 }
 
-                // update russian roulette throughput
-                throughput *= brdf * NoL / pdf;
-
                 const auto incoming = rayColorRecursive(scattered, depth - 1, world, lights, materials,
-                                                        recursiveSamples, throughput);
+                                                        throughput *= brdf * NoL / pdfBRDF);
 
                 const float pdfLight = incoming.hitLight ? incoming.lightPDF : 0.0f;
-                const float denominator = pdf + pdfLight;
-                const float w_brdf = denominator > 0.0f ? pdf / denominator : 1.0f;
+                const float w_brdf = power_heuristic(pdfBRDF, pdfLight);
 
-                const float w_rr = depth < 0 ? 1.0f / survivalProbability : 1.0f;
+                const float w_rr = 1.0f / survivalProbability;
 
-                indirect += w_rr * w_brdf * brdf * incoming.radiance * NoL / pdf;
+                indirect += w_rr * w_brdf * brdf * incoming.radiance * NoL / pdfBRDF;
             }
 
             return {
-                .radiance = emitted + (direct + indirect / static_cast<float>(recursiveSamples)),
+                .radiance = emitted + (direct / static_cast<float>(lightSamples) + indirect / static_cast<float>(
+                                           brdfSamples)),
                 .hitLight = hitLight,
                 .lightPDF = lightPDF
             };
         }
         return {
             .radiance = backgroundColor,
-            .hitLight = false,
+            .hitLight = true,
             .lightPDF = 0.0f
         };
     }

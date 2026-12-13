@@ -28,7 +28,7 @@ static void renderCornellBox(camera cam) {
     constexpr auto modelPath = "../models/CornellBoxSphere.obj";
     const auto model = make_shared<triangleModel>(modelPath);
     const Rendering r(modelPath);
-    r.fastRender(modelPath, *model, cam, "/Balance.png");
+    r.fastRender(modelPath, *model, cam, "/medium_NEE.png");
 }
 
 static void renderCornellSpheres(camera cam) {
@@ -71,13 +71,13 @@ static void runDepthTest(camera cam) {
 static void renderSpozna(camera cam) {
     cam.imageWidth = 1000;
     cam.aspectRatio = 16.0 / 9.0;
-    cam.vFov = 50.0f;
+    cam.vFov = 45.0f;
     cam.backgroundColor = SKY;
 
     constexpr auto modelPath = "../models/spozna/spozna.obj";
     const auto model = make_shared<triangleModel>(modelPath);
     const Rendering r(modelPath);
-    r.fastRender(modelPath, *model, cam, "/Disney.png");
+    r.fastRender(modelPath, *model, cam, "/Disney2.png");
 }
 
 static void renderVeachMISTest(camera cam) {
@@ -96,7 +96,7 @@ static void renderLivingRoom(camera cam) {
     cam.imageWidth = 1000;
     cam.aspectRatio = 16.0 / 9.0;
     cam.vFov = 40.0f;
-    cam.backgroundColor = BLACK;
+    cam.backgroundColor = SKY;
 
     constexpr auto modelPath = "../models/livingRoom/livingRoom.obj";
     const auto model = make_shared<triangleModel>(modelPath);
@@ -133,15 +133,20 @@ int main(const int argc, char **argv) {
         }
     }
 
-    setRandomSeed(123456789); // Default seed for reproducibility
+    //setRandomSeed(123456789); // Default seed for reproducibility
 
     // set view axis to -Y on export in Blender !!!!
     camera cam;
-    cam.maxDepth = 3;
-    cam.samplesPerPixel = 1;
-    cam.samplesPerBounce = 1;
+    cam.maxDepth = 2;
+    cam.samplesPerPixel = 40;
+    cam.brdfSamples = 1;
+    cam.lightSamples = 1;
+
+    // Feature Toggles
     cam.nextEventEstimation = true;
-    cam.russianRoulette = false;
+    cam.russianRoulette = true;
+    cam.powerHeuristic = 1.0f;
+    cam.fixedProbability = false;
 
     renderCornellBox(cam);
 

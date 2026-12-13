@@ -42,7 +42,7 @@ inline std::vector<unsigned char> toneMapping(const std::vector<glm::vec3> &radi
 
     std::vector<unsigned char> data(radiance_values.size() * 3);
 
-    constexpr double a = 0.18; // key value for exposure adjustment
+    constexpr double a = 0.07; // key value for exposure adjustment
     const double key_map = a / L_avg;
 
     for (size_t i = 0; i < radiance_values.size(); ++i) {
